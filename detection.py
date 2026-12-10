@@ -123,6 +123,30 @@ def preprocess(frame: np.ndarray) -> np.ndarray:
     binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE,
                               np.ones((5, 5), np.uint8), iterations=2)
 
+    # --- Circle channel ------------------------------------------------
+    # A round 3D object (a bowl, a lid, a bottle cap seen from
+    # above) defeats all three cues above: shading and highlights
+    # break its outline into arcs, so no solid loop forms, and its
+    # colour region merges with the desk's. A Hough circle
+    # transform looks for exactly the one thing it still has — a
+    # round boundary — so any circle it finds (with a strict
+    # accumulator threshold, to avoid inventing circles) is added
+    # to the mask and flows through the normal pipeline: shape
+    # calls it Circle, colour reads its interior, center marks it.
+    # It is added AFTER the morphology, and a thin black ring is
+    # first drawn on its boundary to cut any bridge to a
+    # neighbouring object it touches or overlaps in the image —
+    # otherwise the two merge into one contour again.
+    min_dim = min(gray.shape[:2])
+    circles = cv2.HoughCircles(
+        cv2.GaussianBlur(gray, (9, 9), 0), cv2.HOUGH_GRADIENT,
+        dp=1.2, minDist=int(0.3 * min_dim), param1=150, param2=80,
+        minRadius=int(0.08 * min_dim), maxRadius=int(0.45 * min_dim))
+    if circles is not None:
+        for x, y, r in np.round(circles[0]).astype(int):
+            cv2.circle(binary, (x, y), r, 0, thickness=6)
+            cv2.circle(binary, (x, y), max(r - 3, 1), 255,
+                       thickness=cv2.FILLED)
     return binary
 
 
@@ -161,15 +185,91 @@ def _is_duplicate(box, kept_boxes):
     return False
 
 
+def _split_blob(contour, min_area):
+    """Split one blob into parts if it is really 2+ objects touching.
+
+    Two overlapping circles produce ONE external contour whose
+    distance transform has TWO peaks (one near each circle's
+    centre, where the blob is thickest), joined by a lower
+    "saddle" at the neck. So: find the distance transform's local
+    maxima; if there are at least two strong, well-separated
+    peaks, assign every blob pixel to its nearest peak and take
+    each part's contour. A single ordinary object (circle, square,
+    triangle, rectangle) has exactly one peak / one connected
+    peak ridge and is returned unchanged.
+    """
+    x, y, w, h = cv2.boundingRect(contour)
+    if w == 0 or h == 0:
+        return [contour]
+    mask = np.zeros((h, w), dtype=np.uint8)
+    shifted = contour - np.array([[[x, y]]], dtype=contour.dtype)
+    cv2.drawContours(mask, [shifted], -1, 255, thickness=cv2.FILLED)
+
+    dist = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
+    dmax = float(dist.max())
+    if dmax < 12:
+        return [contour]
+
+    dilated = cv2.dilate(dist, np.ones((21, 21), np.uint8))
+    peak_mask = ((dist + 1e-3 >= dilated)
+                 & (dist >= 0.5 * dmax)).astype(np.uint8)
+    n, labels = cv2.connectedComponents(peak_mask)
+    peaks = []  # (peak distance value, (px, py)) in local coords
+    for i in range(1, n):
+        comp = labels == i
+        if not comp.any():
+            continue
+        py, px = np.unravel_index(np.argmax(np.where(comp, dist, 0)),
+                                  dist.shape)
+        peaks.append((float(dist[py, px]), (int(px), int(py))))
+    # Strongest first; drop peaks too close to an already-kept one.
+    peaks.sort(key=lambda p: -p[0])
+    kept = []
+    for value, point in peaks:
+        if all((point[0] - q[1][0]) ** 2
+               + (point[1] - q[1][1]) ** 2 >= 30 ** 2 for q in kept):
+            kept.append((value, point))
+        if len(kept) == 4:
+            break
+    if len(kept) < 2:
+        return [contour]
+
+    # Assign every blob pixel to its nearest peak.
+    ys, xs = np.nonzero(mask)
+    d2 = np.stack([(xs - px) ** 2 + (ys - py) ** 2
+                   for _, (px, py) in kept]).astype(np.float32)
+    nearest = np.argmin(d2, axis=0)
+
+    parts = []
+    for k in range(len(kept)):
+        sub = np.zeros((h, w), dtype=np.uint8)
+        sel = nearest == k
+        if not sel.any():
+            continue
+        sub[ys[sel], xs[sel]] = 255
+        sub_contours, _ = cv2.findContours(
+            sub, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not sub_contours:
+            continue
+        biggest = max(sub_contours, key=cv2.contourArea)
+        if cv2.contourArea(biggest) >= min_area:
+            parts.append(biggest + np.array([[[x, y]]],
+                                             dtype=biggest.dtype))
+    return parts if len(parts) >= 2 else [contour]
+
+
 def detect_objects(frame: np.ndarray) -> List[np.ndarray]:
     """Return the object contours in a preprocessed binary image.
 
     *frame* is the binary output of preprocess(). Only external
-    contours are kept, and two false-object filters are applied:
+    contours are kept, and three false-object filters are applied:
 
     - size: a contour must cover between MIN_AREA_FRACTION and
       MAX_AREA_FRACTION of the frame (background specks and a
       whole-frame "object" are both rejected);
+    - frame sprawl: a contour touching 3+ frame borders while
+      covering more than 40% of the frame is background (e.g.
+      letterbox black bars), not an object;
     - de-duplication: contours are considered largest-first, and a
       contour whose bounding box heavily overlaps / sits very
       close to an already-kept bigger one is dropped — one object,
@@ -180,12 +280,37 @@ def detect_objects(frame: np.ndarray) -> List[np.ndarray]:
     """
     contours, _ = cv2.findContours(frame, cv2.RETR_EXTERNAL,
                                    cv2.CHAIN_APPROX_SIMPLE)
-    frame_area = frame.shape[0] * frame.shape[1]
+    frame_h, frame_w = frame.shape[:2]
+    frame_area = frame_h * frame_w
     min_area = max(500, MIN_AREA_FRACTION * frame_area)
     max_area = MAX_AREA_FRACTION * frame_area
 
+    def is_frame_sprawl(contour):
+        """True for background that hugs the frame (black bars etc.).
+
+        A blob whose bounding box touches 3 or more frame borders
+        AND covers more than 40% of the frame is the background /
+        letterbox bars, not an object sitting in the scene. An
+        object that merely touches one border (partially out of
+        frame) or is smaller is kept.
+        """
+        if cv2.contourArea(contour) <= 0.40 * frame_area:
+            return False
+        x, y, w, h = cv2.boundingRect(contour)
+        borders = ((x <= 1) + (y <= 1)
+                   + (x + w >= frame_w - 1) + (y + h >= frame_h - 1))
+        return borders >= 3
+
     candidates = [c for c in contours
-                  if min_area <= cv2.contourArea(c) <= max_area]
+                  if min_area <= cv2.contourArea(c) <= max_area
+                  and not is_frame_sprawl(c)]
+
+    # One blob can be two objects touching / overlapping: split
+    # such blobs at their distance-transform peaks (see _split_blob).
+    expanded = []
+    for contour in candidates:
+        expanded.extend(_split_blob(contour, min_area))
+    candidates = expanded
     candidates.sort(key=cv2.contourArea, reverse=True)
 
     objects, kept_boxes = [], []

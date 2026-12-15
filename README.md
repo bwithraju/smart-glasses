@@ -76,7 +76,7 @@ Expected: Red Rectangle, Blue Circle, Green Triangle.
 
 Model output:
 
-![Basic shapes — model output](test_images/expected/annotated-01-basic-shapes.png.png)
+![Basic shapes — model output](test_images/expected/annotated-01-basic-shapes.png)
 
 ### 02 — Rounded rectangles
 
@@ -86,7 +86,7 @@ Expected: 3x Rectangle (red r40, blue r70, yellow r20) — not Circle.
 
 Model output:
 
-![Rounded rectangles — model output](test_images/expected/annotated-02-rounded-rectangles.png.png)
+![Rounded rectangles — model output](test_images/expected/annotated-02-rounded-rectangles.png)
 
 ### 03 — Object held in a hand
 
@@ -96,7 +96,7 @@ Expected: Blue Rectangle (centre ~320, 200) + the hand as a second object.
 
 Model output:
 
-![Held object — model output](test_images/expected/annotated-03-held-object.png.png)
+![Held object — model output](test_images/expected/annotated-03-held-object.png)
 
 ### 04 — White charger on a checkered cloth
 
@@ -106,7 +106,7 @@ Expected: White Rectangle charger (centre ~480, 350). Cloth fragments may also a
 
 Model output:
 
-![Charger on cloth — model output](test_images/expected/annotated-04-charger-on-cloth.png.png)
+![Charger on cloth — model output](test_images/expected/annotated-04-charger-on-cloth.png)
 
 ### 05 — Dark colours
 
@@ -116,7 +116,7 @@ Expected: Blue (navy) Circle, Black Rectangle, Red (maroon) Triangle.
 
 Model output:
 
-![Dark colours — model output](test_images/expected/annotated-05-dark-colours.png.png)
+![Dark colours — model output](test_images/expected/annotated-05-dark-colours.png)
 
 ### 06 — White objects on a wooden desk
 
@@ -126,7 +126,7 @@ Expected: White Rectangle (paper) + White Circle (bowl) on wood.
 
 Model output:
 
-![White on wood — model output](test_images/expected/annotated-06-white-on-wood.png.png)
+![White on wood — model output](test_images/expected/annotated-06-white-on-wood.png)
 
 ### 07 — Touching circles
 
@@ -136,7 +136,7 @@ Expected: 2x Blue Circle (split, centres ~300, 360 and ~490, 360) + 1x Red Circl
 
 Model output:
 
-![Touching circles — model output](test_images/expected/annotated-07-touching-circles.png.png)
+![Touching circles — model output](test_images/expected/annotated-07-touching-circles.png)
 
 ### 08 — Rotated shapes
 
@@ -146,7 +146,7 @@ Expected: Red Square (rotated 30 deg), Green Rectangle (rotated), Blue Circle (t
 
 Model output:
 
-![Rotated shapes — model output](test_images/expected/annotated-08-rotated-shapes.png.png)
+![Rotated shapes — model output](test_images/expected/annotated-08-rotated-shapes.png)
 
 ### 09 — All colours
 
@@ -156,7 +156,7 @@ Expected: Red, Orange, Yellow, Green, Blue, Purple, Pink, Brown, Gray circles (3
 
 Model output:
 
-![All colours — model output](test_images/expected/annotated-09-all-colours.png.png)
+![All colours — model output](test_images/expected/annotated-09-all-colours.png)
 
 ### 10 — Ring and square
 
@@ -166,7 +166,14 @@ Expected: Blue Circle (ring — centre lands in the hole) + Red Square.
 
 Model output:
 
-![Ring and square — model output](test_images/expected/annotated-10-ring-and-square.png.png)
+![Ring and square — model output](test_images/expected/annotated-10-ring-and-square.png)
+
+## Contributors
+
+Work so far, divided between the two of us:
+
+- **Raju Maurya** — shared detection base (`detection.py`, including the held-object and patterned-surface fixes), centre determination (`center.py`), main pipeline (`main.py`), tests (`test_model.py`, `test_center.py`, `test_edgecases.py`), test images and expected model outputs (`test_images/`), requirements and README.
+- **Shreya (ShreyVer)** — colour detection (`colour.py`: HSV colour naming, circular hue mean, median saturation/brightness) and edge-case notes (`EDGE_CASES.md`).
 
 ## Branching & PR Workflow
 

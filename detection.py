@@ -12,15 +12,19 @@ PREPROCESSED (binary) image, not the raw frame.
 Nothing about any specific object is hard-coded: no shape, colour,
 size or position is assumed. The model works on whatever a live
 camera frame contains. preprocess() separates foreground from
-background by three adaptive cues — darkness (Otsu threshold,
+background by four adaptive cues — darkness (Otsu threshold,
 which adapts to the lighting of the current frame), colour
 saturation (coloured objects stand out from a dull background
-even when they are bright, e.g. yellow on white), and outlines
+even when they are bright, e.g. yellow on white), outlines
 (Canny edges: a bright object on a darker surface, like white
 paper on a wooden desk, is invisible to the first two cues but
-still has a clear boundary). Like any classical detector it
-still needs the object to differ from what is behind it; a busy,
-cluttered background will produce extra contours.
+still has a clear boundary), and smooth surfaces (a plain white
+object on a patterned cloth has almost no outline at all, but
+it is one big flat surface while the pattern is rough
+everywhere). Like any classical detector it still needs the
+object to differ from what is behind it; a busy, cluttered
+background will produce extra contours, so the demo background
+should be kept plain.
 """
 
 from typing import List
@@ -43,6 +47,48 @@ MAX_AREA_FRACTION = 0.70
 # whatever its brightness — this is what catches bright objects.
 SAT_THRESHOLD = 90
 
+# A smooth surface counts as "flat" when its local brightness
+# varies by less than this (0-255) inside a 21x21 window: a plain
+# object measures ~2, a woven cloth ~17. See the smooth-surface
+# channel in preprocess().
+FLAT_STDDEV = 12
+
+# A smooth region must cover at least this fraction of the frame
+# to be an object by flatness alone: a check of a patterned cloth
+# is smooth inside too, but it is small (about 1% of the frame),
+# while a real smooth object is far bigger.
+FLAT_MIN_AREA_FRACTION = 0.02
+
+
+def _local_stddev(blurred: np.ndarray) -> np.ndarray:
+    """Local standard deviation of *blurred* in a 21x21 window.
+
+    A plain surface (a charger, a sheet of paper) is almost
+    perfectly flat, while a woven or printed background varies
+    everywhere — so this map separates smooth objects from rough
+    backgrounds even when both are the same colour.
+    """
+    f = blurred.astype(np.float32)
+    mean = cv2.blur(f, (21, 21))
+    sq = cv2.blur(f * f, (21, 21))
+    return np.sqrt(np.maximum(sq - mean * mean, 0))
+
+
+def _is_solid_loop(contour, area):
+    """True if *contour* looks like one solid object.
+
+    Its area almost equals the area of its own convex hull
+    (solidity >= 0.85) and it fills a good part of its bounding
+    box (extent >= 0.40; a triangle is exactly 0.50).
+    """
+    _, _, w, h = cv2.boundingRect(contour)
+    if w == 0 or h == 0 or area < 0.40 * w * h:
+        return False
+    hull_area = cv2.contourArea(cv2.convexHull(contour))
+    if hull_area == 0 or area < 0.85 * hull_area:
+        return False
+    return True
+
 
 def _fill_solid_loops(contours, out, min_area, max_area):
     """Fill the contours that look like one solid object.
@@ -55,18 +101,26 @@ def _fill_solid_loops(contours, out, min_area, max_area):
     real desk frame the merged background blob had solidity 0.65
     and the frame outlines 0.06, while every real object measured
     0.92 or more.
+
+    One exception: a contour that fails the solid test is tried
+    once more after a split — an object held in a hand (or two
+    objects touching) forms ONE non-convex union that is not
+    solid, but its thick parts are solid on their own. Only
+    contours already inside the size bounds are split, so a
+    whole-frame background contour can never be cut into
+    object-sized pieces.
     """
     for contour in contours:
         area = cv2.contourArea(contour)
         if not (min_area <= area <= max_area):
             continue
-        _, _, w, h = cv2.boundingRect(contour)
-        if w == 0 or h == 0 or area < 0.40 * w * h:
+        if _is_solid_loop(contour, area):
+            cv2.drawContours(out, [contour], -1, 255, thickness=cv2.FILLED)
             continue
-        hull_area = cv2.contourArea(cv2.convexHull(contour))
-        if hull_area == 0 or area < 0.85 * hull_area:
-            continue
-        cv2.drawContours(out, [contour], -1, 255, thickness=cv2.FILLED)
+        for part in _split_blob(contour, min_area):
+            parea = cv2.contourArea(part)
+            if min_area <= parea <= max_area and _is_solid_loop(part, parea):
+                cv2.drawContours(out, [part], -1, 255, thickness=cv2.FILLED)
 
 
 def preprocess(frame: np.ndarray) -> np.ndarray:
@@ -123,6 +177,37 @@ def preprocess(frame: np.ndarray) -> np.ndarray:
     binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE,
                               np.ones((5, 5), np.uint8), iterations=2)
 
+    # --- Smooth-surface channel ----------------------------------
+    # A plain object on a patterned surface defeats the three
+    # cues above: it is bright (no darkness), pale (no
+    # saturation), and its outline is broken wherever it lies on
+    # a same-coloured patch of the pattern — a white charger on
+    # a checkered cloth has only ~16% of its border on a Canny
+    # edge, so no solid edge loop forms. But the object IS one
+    # big smooth surface (local brightness stddev ~2) while the
+    # pattern is rough everywhere (~17). So: fill the large
+    # smooth regions. Only LARGE ones count — a check of the
+    # cloth is smooth inside too, but it is small — and a smooth
+    # region hugging two or more frame borders is the desk, a
+    # wall or a letterbox bar, not an object sitting in the scene.
+    std = _local_stddev(blurred)
+    _, flat_mask = cv2.threshold(std, FLAT_STDDEV, 255,
+                                 cv2.THRESH_BINARY_INV)
+    flat_contours, _ = cv2.findContours(
+        flat_mask.astype(np.uint8), cv2.RETR_EXTERNAL,
+        cv2.CHAIN_APPROX_SIMPLE)
+    flat_min_area = max(500, FLAT_MIN_AREA_FRACTION * frame_area)
+    for contour in flat_contours:
+        area = cv2.contourArea(contour)
+        if not (flat_min_area <= area <= max_area):
+            continue
+        if _border_count(contour, gray.shape[1], gray.shape[0]) >= 2:
+            continue
+        if _is_solid_loop(contour, area):
+            cv2.drawContours(binary, [contour], -1, 255,
+                             thickness=cv2.FILLED)
+
+
     # --- Circle channel ------------------------------------------------
     # A round 3D object (a bowl, a lid, a bottle cap seen from
     # above) defeats all three cues above: shading and highlights
@@ -152,6 +237,13 @@ def preprocess(frame: np.ndarray) -> np.ndarray:
 
 def _bbox(contour):
     return cv2.boundingRect(contour)
+
+
+def _border_count(contour, frame_w, frame_h):
+    """How many frame borders *contour*'s box touches (0-4)."""
+    x, y, w, h = cv2.boundingRect(contour)
+    return ((x <= 1) + (y <= 1)
+            + (x + w >= frame_w - 1) + (y + h >= frame_h - 1))
 
 
 def _bbox_center(box):
@@ -219,9 +311,17 @@ def _split_blob(contour, min_area):
         comp = labels == i
         if not comp.any():
             continue
-        py, px = np.unravel_index(np.argmax(np.where(comp, dist, 0)),
-                                  dist.shape)
-        peaks.append((float(dist[py, px]), (int(px), int(py))))
+        # The peak point is the CENTROID of the peak component,
+        # not the argmax pixel: on a rectangle the distance
+        # transform's maximum is a whole ridge line, and argmax
+        # picks its left end, which tilts the split diagonally
+        # across the object. The centroid of the ridge is the
+        # object's real centre, so the split runs straight
+        # between the two objects.
+        ys_c, xs_c = np.nonzero(comp)
+        py = int(round(ys_c.mean()))
+        px = int(round(xs_c.mean()))
+        peaks.append((float(dist[comp].max()), (px, py)))
     # Strongest first; drop peaks too close to an already-kept one.
     peaks.sort(key=lambda p: -p[0])
     kept = []
@@ -231,6 +331,32 @@ def _split_blob(contour, min_area):
             kept.append((value, point))
         if len(kept) == 4:
             break
+    # Prominence: two peaks on one long ridge (a rectangle's
+    # distance maximum is a whole flat ridge, and boundary wobble
+    # puts several local maxima on it) are NOT two objects — the
+    # ridge between them barely dips. Two real objects have a
+    # neck between them where the blob thins out. So a peak is
+    # dropped when the lowest distance value on the straight line
+    # to an already-kept peak stays above 80% of the weaker
+    # peak's value: there is no neck, it is the same thick part.
+    # Overlapping circles keep their split (their neck dips to
+    # about two-thirds of the peaks); a held object keeps its
+    # split too (the finger gaps dip far lower).
+    merged = []
+    for value, point in kept:
+        keep = True
+        for q_value, q_point in merged:
+            xs = np.linspace(point[0], q_point[0], 25).astype(int)
+            ys = np.linspace(point[1], q_point[1], 25).astype(int)
+            xs = np.clip(xs, 0, dist.shape[1] - 1)
+            ys = np.clip(ys, 0, dist.shape[0] - 1)
+            neck = float(dist[ys, xs].min())
+            if neck >= 0.80 * min(value, q_value):
+                keep = False
+                break
+        if keep:
+            merged.append((value, point))
+    kept = merged
     if len(kept) < 2:
         return [contour]
 
@@ -258,10 +384,10 @@ def _split_blob(contour, min_area):
     return parts if len(parts) >= 2 else [contour]
 
 
-def detect_objects(frame: np.ndarray) -> List[np.ndarray]:
+def detect_objects(binary: np.ndarray) -> List[np.ndarray]:
     """Return the object contours in a preprocessed binary image.
 
-    *frame* is the binary output of preprocess(). Only external
+    *binary* is the binary output of preprocess(). Only external
     contours are kept, and three false-object filters are applied:
 
     - size: a contour must cover between MIN_AREA_FRACTION and
@@ -278,9 +404,9 @@ def detect_objects(frame: np.ndarray) -> List[np.ndarray]:
     The result is sorted left-to-right by bounding-box x so the
     order is stable from frame to frame.
     """
-    contours, _ = cv2.findContours(frame, cv2.RETR_EXTERNAL,
+    contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL,
                                    cv2.CHAIN_APPROX_SIMPLE)
-    frame_h, frame_w = frame.shape[:2]
+    frame_h, frame_w = binary.shape[:2]
     frame_area = frame_h * frame_w
     min_area = max(500, MIN_AREA_FRACTION * frame_area)
     max_area = MAX_AREA_FRACTION * frame_area

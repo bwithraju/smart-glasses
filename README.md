@@ -66,7 +66,7 @@ Ten test scenes live in `test_images/`, each drawn with known shapes and colours
 python test_images/check_image.py test_images/01-basic-shapes.png
 ```
 
-`test_images/RESULTS.md` lists what the model reads on each scene. If a live reading differs from it, the camera light or angle is the difference.
+`test_images/RESULTS.md` lists what the model reads on each scene, and `test_images/expected/` holds the annotated output image for each scene, so the expected reading can be seen directly. If a live reading differs from it, the camera light or angle is the difference.
 
 ### 01 — Basic shapes
 
@@ -74,11 +74,19 @@ Expected: Red Rectangle, Blue Circle, Green Triangle.
 
 ![Basic shapes](test_images/01-basic-shapes.png)
 
+Model output:
+
+![Basic shapes — model output](test_images/expected/annotated-01-basic-shapes.png.png)
+
 ### 02 — Rounded rectangles
 
 Expected: 3x Rectangle (red r40, blue r70, yellow r20) — not Circle.
 
 ![Rounded rectangles](test_images/02-rounded-rectangles.png)
+
+Model output:
+
+![Rounded rectangles — model output](test_images/expected/annotated-02-rounded-rectangles.png.png)
 
 ### 03 — Object held in a hand
 
@@ -86,11 +94,19 @@ Expected: Blue Rectangle (centre ~320, 200) + the hand as a second object.
 
 ![Held object](test_images/03-held-object.png)
 
+Model output:
+
+![Held object — model output](test_images/expected/annotated-03-held-object.png.png)
+
 ### 04 — White charger on a checkered cloth
 
 Expected: White Rectangle charger (centre ~480, 350). Cloth fragments may also appear — the demo background should be kept plain.
 
 ![Charger on cloth](test_images/04-charger-on-cloth.png)
+
+Model output:
+
+![Charger on cloth — model output](test_images/expected/annotated-04-charger-on-cloth.png.png)
 
 ### 05 — Dark colours
 
@@ -98,11 +114,19 @@ Expected: Blue (navy) Circle, Black Rectangle, Red (maroon) Triangle.
 
 ![Dark colours](test_images/05-dark-colours.png)
 
+Model output:
+
+![Dark colours — model output](test_images/expected/annotated-05-dark-colours.png.png)
+
 ### 06 — White objects on a wooden desk
 
 Expected: White Rectangle (paper) + White Circle (bowl) on wood.
 
 ![White on wood](test_images/06-white-on-wood.png)
+
+Model output:
+
+![White on wood — model output](test_images/expected/annotated-06-white-on-wood.png.png)
 
 ### 07 — Touching circles
 
@@ -110,11 +134,19 @@ Expected: 2x Blue Circle (split, centres ~300, 360 and ~490, 360) + 1x Red Circl
 
 ![Touching circles](test_images/07-touching-circles.png)
 
+Model output:
+
+![Touching circles — model output](test_images/expected/annotated-07-touching-circles.png.png)
+
 ### 08 — Rotated shapes
 
 Expected: Red Square (rotated 30 deg), Green Rectangle (rotated), Blue Circle (tilted ellipse).
 
 ![Rotated shapes](test_images/08-rotated-shapes.png)
+
+Model output:
+
+![Rotated shapes — model output](test_images/expected/annotated-08-rotated-shapes.png.png)
 
 ### 09 — All colours
 
@@ -122,11 +154,19 @@ Expected: Red, Orange, Yellow, Green, Blue, Purple, Pink, Brown, Gray circles (3
 
 ![All colours](test_images/09-all-colours.png)
 
+Model output:
+
+![All colours — model output](test_images/expected/annotated-09-all-colours.png.png)
+
 ### 10 — Ring and square
 
 Expected: Blue Circle (ring — centre lands in the hole) + Red Square.
 
 ![Ring and square](test_images/10-ring-and-square.png)
+
+Model output:
+
+![Ring and square — model output](test_images/expected/annotated-10-ring-and-square.png.png)
 
 ## Branching & PR Workflow
 

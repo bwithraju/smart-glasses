@@ -23,6 +23,13 @@
 - **Round 3D objects** (a bowl, a lid): a Hough circle channel finds the round boundary even when shading breaks the outline into arcs.
 - **Camera hiccups**: a camera source tolerates up to 29 failed frame reads in a row; at 30 in a row the program reports the camera as lost/disconnected and stops cleanly instead of hanging or crashing.
 
+## Colour detection - how it works
+
+- The colour is read from inside the object's own contour: a filled mask of the contour is eroded so background pixels at the border do not skew the reading.
+- The pixels inside the mask are converted to HSV. Hue is averaged circularly (so red, which straddles the 0/180 ends of the scale, stays red), while saturation and brightness use the median, so a glossy highlight or a shadow on part of the object does not drag the colour away.
+- Low-saturation pixels are decided by brightness first - Black, White or Gray. Saturated pixels are decided by hue, with a brightness check that separates Brown from Orange.
+- The module names 12 colours: Red, Orange, Yellow, Green, Blue, Purple, Pink, Brown, Black, White, Gray, plus "Unknown" when the mask is empty.
+
 ## Known limitations (classical OpenCV cannot fix these)
 
 - **Object the same colour as the background**: with no contrast there is no boundary to detect, so the object is invisible to the model.

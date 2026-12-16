@@ -172,8 +172,8 @@ Model output:
 
 Work so far, divided between the two of us:
 
-- **Raju Maurya** — shared detection base (`detection.py`, including the held-object and patterned-surface fixes), centre determination (`center.py`), main pipeline (`main.py`), tests (`test_model.py`, `test_center.py`, `test_edgecases.py`), test images and expected model outputs (`test_images/`), requirements and README.
-- **Shreya (ShreyVer)** — colour detection (`colour.py`: HSV colour naming, circular hue mean, median saturation/brightness) and edge-case notes (`EDGE_CASES.md`).
+- **Raju Maurya** — shared detection base (`detection.py`, including the held-object and patterned-surface fixes), centre determination (`center.py`), main pipeline (`main.py`), centre tests (`test_center.py`), test images and expected model outputs (`test_images/`), requirements and README.
+- **Shreya Verma (shreya20250047-cyber)** — shape classification (`shape.py`), colour detection (`colour.py`: HSV colour naming, circular hue mean, median saturation/brightness), end-to-end and edge-case tests (`test_model.py`, `test_edgecases.py`) and edge-case notes (`EDGE_CASES.md`).
 
 ## Branching & PR Workflow
 

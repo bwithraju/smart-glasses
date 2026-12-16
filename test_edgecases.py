@@ -128,7 +128,7 @@ def test_dark_navy():
     cv2.circle(img, (100, 100), 60, (45, 10, 10), -1)  # BGR navy, V=45
     contour = biggest_contour(img)
     colour = detect_colour(img, contour)
-    assert colour == "Blue", f"dark navy read as {colour!r}, not 'Blue'"
+    assert colour == "Navy Blue", f"dark navy read as {colour!r}, not Navy Blue"
     print("OK - dark navy object (V=45, saturated) -> Blue, not Black")
 
 
@@ -195,7 +195,7 @@ def test_touching_objects():
     for got, want in zip(centres, [(200, 150), (290, 150)]):
         assert abs(got[0] - want[0]) <= 8 and abs(got[1] - want[1]) <= 8, \
             f"split centre {got} too far from true centre {want}"
-    assert all(s == "Circle" and col == "Blue" for s, col, _ in found), found
+    assert all(s == "Circle" and col == "Royal Blue" for s, col, _ in found), found
     print(f"OK - two overlapping circles -> split into 2: {found}")
 
 
@@ -245,7 +245,7 @@ def test_held_object():
         found, key=lambda s: (s[2][0] - 320) ** 2 + (s[2][1] - 200) ** 2)
     assert shape == "Rectangle", \
         f"held object read as {shape!r}, not 'Rectangle'"
-    assert colour == "Blue", \
+    assert colour == "Indigo", \
         f"held object colour {colour!r}, not 'Blue'"
     assert abs(centre[0] - 320) <= 40 and abs(centre[1] - 200) <= 40, \
         f"held object centre {centre} too far from (320, 200)"

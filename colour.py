@@ -4,14 +4,14 @@
 
 Masks the frame down to the contour's interior, converts to HSV,
 and summarises the hue / saturation / value inside the mask.
-The summary is then mapped to a colour name.
+The summary is then mapped to a colour shade name.
 
 Two choices make the summary survive real camera frames:
 
 - Hue is averaged CIRCULARLY (mean of unit vectors, weighted
   by saturation): red straddles the 0/180 wrap of OpenCV's hue
   scale, so an ordinary mean of a red object can land near 90
-  and read as "Blue". The circular mean stays red, and the
+  and read as blue/teal. The circular mean stays red, and the
   saturation weight keeps near-grey pixels (whose hue is just
   sensor noise) from pulling it around.
 - Saturation and value use the MEDIAN, not the mean: a glossy
@@ -20,11 +20,15 @@ Two choices make the summary survive real camera frames:
   with the object's own colour.
 
 Low-saturation pixels are decided by brightness first (Black /
-White / Gray); saturated pixels are decided by hue, with a
-brightness check that separates Brown from Orange.
+White / Gray); saturated pixels are decided by hue, with
+brightness and saturation checks that separate shades like
+Navy Blue, Sky Blue, Royal Blue, Teal, Indigo, Brown, Beige,
+Maroon, and Dark Green.
 
-Returns one of: "Red", "Orange", "Yellow", "Green", "Blue",
-"Purple", "Pink", "Brown", "Black", "White", "Gray", "Unknown".
+Returns one of: "Black", "White", "Gray", "Pink", "Maroon",
+"Red", "Brown", "Orange", "Beige", "Yellow", "Dark Green",
+"Green", "Teal", "Navy Blue", "Sky Blue", "Royal Blue",
+"Indigo", "Purple", "Unknown".
 """
 
 import cv2
@@ -32,7 +36,7 @@ import numpy as np
 
 
 def detect_colour(frame: np.ndarray, contour: np.ndarray) -> str:
-    """Return the dominant colour name inside *contour*."""
+    """Return the dominant colour shade name inside *contour*."""
     if frame is None or contour is None or len(contour) == 0:
         return "Unknown"
 
@@ -89,31 +93,63 @@ def detect_colour(frame: np.ndarray, contour: np.ndarray) -> str:
     # Bright but only weakly coloured is white under a coloured
     # light cast: white paper in a bluish camera feed measured
     # V ~ 248, S ~ 54, hue ~ 104 — without this rule it reads
-    # "Blue". The line sits at S 65: below it the colour is too
+    # blue. The line sits at S 65: below it the colour is too
     # weak to trust, above it a real pale colour (pale pink at
-    # S 90, pale blue at S 80) keeps its name. One honest
-    # casualty: a very pale lavender (S ~ 60) still reads White
-    # — at that saturation it is genuinely hard to tell from
-    # white, and moving the line down would start calling beige
-    # (also S ~ 60) "Orange" and cast-white "Blue", both worse.
+    # S 90, pale blue at S 80) keeps its name.
     if val > 200 and sat < 65:
         return "White"
 
-    # --- Brown is dark orange --------------------------------------
+    # --- Warm neutrals & dark warm shades ------------------------
+    # Pale warm tones (high brightness, moderate saturation) read Beige;
+    # darker oranges/yellows read Brown.
+    if 10 <= hue < 28 and sat < 115 and val >= 165:
+        return "Beige"
     if 8 <= hue < 25 and val < 130:
         return "Brown"
 
-    # --- Chromatic: decide by hue (OpenCV hue scale 0-179) --------
+    # --- Chromatic: decide by hue, saturation, and value ---------
+    # Reds, Maroon, and Pink (wraps around 0 / 179)
     if hue < 5 or hue >= 170:
+        if val < 125:
+            return "Maroon"
+        if sat < 145 and val >= 160:
+            return "Pink"
         return "Red"
+
+    # Oranges and Yellows
     if hue < 19:
         return "Orange"
     if hue < 34:
         return "Yellow"
-    if hue < 86:
-        return "Green"
-    if hue < 131:
-        return "Blue"
+
+    # Greens (dark vs. bright)
+    if hue < 84:
+        return "Dark Green" if val < 125 else "Green"
+
+    # Shades of Blue (no generic "Blue" fallback)
+    if hue < 96:
+        return "Teal"
+    if hue < 122:
+        if val < 120:
+            return "Navy Blue"
+        if sat < 155 and val >= 145:
+            return "Sky Blue"
+        return "Royal Blue"
+    if hue < 133:
+        return "Indigo"
+
+    # Purples and Magenta-Pinks
     if hue < 156:
         return "Purple"
-    return "Pink"
+    return "Maroon" if val < 115 else "Pink"
+
+
+# Shade names detect_colour can return (main.py checks its label
+# colours cover exactly this set).
+COLOR_RANGES = {
+    "Black": None, "White": None, "Gray": None, "Pink": None,
+    "Maroon": None, "Red": None, "Brown": None, "Orange": None,
+    "Beige": None, "Yellow": None, "Dark Green": None, "Green": None,
+    "Teal": None, "Navy Blue": None, "Sky Blue": None,
+    "Royal Blue": None, "Indigo": None, "Purple": None,
+}

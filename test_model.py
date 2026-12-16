@@ -38,7 +38,7 @@ def build_scene():
 # name, expected shape, expected colour, expected centre
 EXPECTED = [
     ("red rectangle", "Rectangle", "Red", (130, 130)),
-    ("blue circle", "Circle", "Blue", (450, 130)),
+    ("blue circle", "Circle", "Royal Blue", (450, 130)),
     ("green triangle", "Triangle", "Green", (700, 153)),
 ]
 

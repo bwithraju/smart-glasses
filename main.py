@@ -23,24 +23,25 @@ Press q to quit in display mode.
 
 import argparse
 import time
+from collections import Counter, deque
 
 import cv2
 
 from center import CenterSmoother, draw_center, find_center
-from colour import detect_colour
+from colour import COLOR_RANGES, detect_colour
 from detection import detect_objects, preprocess
 from shape import classify_shape
 
 
 class CenterTracker:
-    """One CenterSmoother per object, matched across frames.
+    """One CenterSmoother + shape/colour history per object across frames.
 
     A single shared smoother is wrong for more than one object: it
     averages DIFFERENT objects' centers together and produces
     ghost / extra centers between them. The tracker instead keeps
-    a separate smoother per object: each new center is matched to
-    the nearest existing track within MATCH_DISTANCE pixels (that
-    is the same object, moved a little), an unmatched center starts
+    a separate smoother and label history per object: each new center
+    is matched to the nearest existing track within MATCH_DISTANCE pixels
+    (that is the same object, moved a little), an unmatched center starts
     a new track, and tracks not seen for MAX_MISSED frames in a row
     are dropped.
     """
@@ -50,14 +51,14 @@ class CenterTracker:
 
     def __init__(self, window_size=5):
         self.window_size = window_size
-        self.tracks = []  # {"smoother", "center", "missed", "seen"}
+        self.tracks = []  # {"smoother", "center", "shapes", "colours", "missed", "seen"}
 
     def begin_frame(self):
         for track in self.tracks:
             track["seen"] = False
 
-    def update(self, center):
-        """Match *center* to a track and return its smoothed center."""
+    def update(self, center, shape=None, colour=None):
+        """Match *center* to a track and return stabilized (center, shape, colour)."""
         best, best_dist = None, self.MATCH_DISTANCE
         for track in self.tracks:
             if track["seen"]:
@@ -67,14 +68,41 @@ class CenterTracker:
             if dist < best_dist:
                 best, best_dist = track, dist
         if best is None:
-            best = {"smoother": CenterSmoother(self.window_size),
-                    "center": center, "missed": 0, "seen": True}
+            best = {
+                "smoother": CenterSmoother(self.window_size),
+                "center": center,
+                "shapes": deque(maxlen=self.window_size),
+                "colours": deque(maxlen=self.window_size),
+                "missed": 0,
+                "seen": True,
+            }
             self.tracks.append(best)
         smoothed = best["smoother"].smooth(center)
         best["center"] = smoothed if smoothed is not None else center
+        if shape is not None:
+            best["shapes"].append(shape)
+        if colour is not None:
+            best["colours"].append(colour)
         best["missed"] = 0
         best["seen"] = True
-        return best["center"]
+
+        if shape is None and colour is None:
+            return best["center"]
+
+        stable_shape = (
+            Counter(best["shapes"]).most_common(1)[0][0]
+            if best["shapes"]
+            else shape
+        )
+        if colour is None:
+            return best["center"], stable_shape
+
+        stable_colour = (
+            Counter(best["colours"]).most_common(1)[0][0]
+            if best["colours"]
+            else colour
+        )
+        return best["center"], stable_shape, stable_colour
 
     def end_frame(self):
         kept = []
@@ -90,16 +118,44 @@ class CenterTracker:
 # Display helpers — the demo UI drawn over the camera frame
 # ---------------------------------------------------------------------------
 
-# Representative BGR colour for each colour name, used to tint the
-# label chip's side dot so the chip itself shows the detected colour.
+# Representative BGR colour for each colour name in colour.COLOR_RANGES,
+# used to tint the label chip's side dot.
 COLOUR_BGR = {
-    "Red": (40, 40, 220), "Orange": (0, 140, 255),
-    "Yellow": (0, 220, 220), "Green": (60, 180, 60),
-    "Blue": (220, 120, 40), "Purple": (180, 60, 140),
-    "Pink": (180, 120, 220), "Brown": (40, 70, 120),
-    "Black": (30, 30, 30), "White": (240, 240, 240),
+    # Neutral colours
+    "Black": (30, 30, 30),
+    "White": (240, 240, 240),
     "Gray": (140, 140, 140),
+
+    # Reds, Pinks, and Maroon
+    "Pink": (180, 120, 220),
+    "Maroon": (30, 20, 130),
+    "Red": (40, 40, 220),
+
+    # Oranges, Browns, and Yellows
+    "Brown": (40, 70, 120),
+    "Orange": (0, 140, 255),
+    "Beige": (195, 225, 245),
+    "Yellow": (0, 220, 220),
+
+    # Greens
+    "Dark Green": (35, 110, 35),
+    "Green": (60, 180, 60),
+
+    # Shades of Blue
+    "Teal": (140, 140, 20),
+    "Navy Blue": (130, 30, 20),
+    "Sky Blue": (235, 190, 110),
+    "Royal Blue": (210, 75, 45),
+    "Indigo": (150, 30, 85),
+
+    # Purples
+    "Purple": (180, 60, 140),
 }
+
+assert set(COLOUR_BGR) == set(COLOR_RANGES), (
+    f"Shade mismatch between main.COLOUR_BGR and colour.COLOR_RANGES: "
+    f"{set(COLOUR_BGR) ^ set(COLOR_RANGES)}"
+)
 
 
 def _blend_rect(frame, x1, y1, x2, y2, color, alpha=0.65):
@@ -128,11 +184,6 @@ def _draw_label_chip(frame, x, y, w, h, text, colour_name):
     chip_x = min(max(x, 0), max(frame.shape[1] - chip_w, 0))
     chip_y = y - chip_h - 6
     if chip_y < 40:
-        # No room above (object near the top / header bar): put the
-        # chip INSIDE the object's own box, top-left. Below-the-box
-        # placement is not used — with objects stacked close
-        # together it lands on the neighbour and the labels look
-        # swapped.
         chip_x = min(x + 6, max(frame.shape[1] - chip_w, 0))
         chip_y = min(y + 6, max(frame.shape[0] - chip_h, 0))
     _blend_rect(frame, chip_x, chip_y, chip_x + chip_w,
@@ -170,16 +221,13 @@ def process_frame(frame, tracker=None, fps=None):
     """Run the whole model on one frame and return the annotated frame.
 
     *tracker* is an optional CenterTracker that smooths each
-    object's center separately across frames. *fps*, when given,
-    is shown in the header bar.
+    object's center and stabilizes shape/colour labels across frames.
+    *fps*, when given, is shown in the header bar.
     """
     binary = preprocess(frame)
     contours = detect_objects(binary)
 
-    # Pass 1: measure everything on the CLEAN frame. Drawing must
-    # not happen yet — a label chip or outline drawn for one object
-    # can land inside a neighbouring object's area and corrupt its
-    # measured colour.
+    # Pass 1: measure everything on the CLEAN frame before drawing overlays.
     if tracker is not None:
         tracker.begin_frame()
     items = []
@@ -188,7 +236,7 @@ def process_frame(frame, tracker=None, fps=None):
         colour = detect_colour(frame, contour)
         center = find_center(contour)
         if tracker is not None:
-            center = tracker.update(center)
+            center, shape, colour = tracker.update(center, shape, colour)
         items.append((contour, shape, colour, center))
     if tracker is not None:
         tracker.end_frame()
@@ -207,17 +255,7 @@ def process_frame(frame, tracker=None, fps=None):
 
 
 def open_source(source):
-    """Open a camera index or a video file and return the capture.
-
-    A pure number means a camera index (0 = default / inbuilt,
-    1, 2, ... = USB / virtual cameras like DroidCam). On Windows a
-    virtual camera such as DroidCam is usually visible only through
-    the DirectShow backend, and OpenCV's default backend can miss
-    it entirely ("Camera index out of range"), so for a camera we
-    try DirectShow first, then Media Foundation, then the default.
-    Anything that is not a pure number is treated as a file path.
-    Returns None if nothing could be opened.
-    """
+    """Open a camera index or a video file and return the capture."""
     if source.isdigit():
         index = int(source)
         for api in (cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY):
@@ -265,9 +303,7 @@ def main():
         ok, frame = cap.read()
         if not ok:
             if not is_camera:
-                break  # a file source has simply reached its end
-            # A camera can drop the odd frame; only a long run of
-            # failures in a row means it is really gone.
+                break
             failed_reads += 1
             if failed_reads >= 30:
                 print("Camera lost / disconnected — no frames for "
@@ -283,7 +319,7 @@ def main():
         frames += 1
         if writer is not None:
             writer.write(frame)
-        if not args.no_display:
+        if not args.no-display:
             cv2.imshow("Smart Glasses - shape, colour, center (q to quit)",
                        frame)
             if cv2.waitKey(1) & 0xFF == ord("q"):

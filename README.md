@@ -40,7 +40,7 @@ smart-glasses/
 - `classify_shape(contour) -> str`: Returns the shape name (e.g., `Triangle`, `Square`, `Rectangle`, `Circle`, `Polygon`).
 
 ### `colour.py` (Part 2)
-- `detect_colour(frame, contour) -> str`: Returns the dominant colour name computed from the HSV values inside the contour mask.
+- `detect_colour(frame, contour) -> str`: Returns the dominant colour shade name (18 shades: Black, White, Gray, Pink, Maroon, Red, Brown, Orange, Beige, Yellow, Dark Green, Green, Teal, Navy Blue, Sky Blue, Royal Blue, Indigo, Purple) computed from the HSV values inside the contour mask.
 
 ### `center.py` (Part 3)
 - `find_center(contour) -> (cx, cy)`: Computes the center using `cv2.moments` with a fallback when `m00 == 0`.
@@ -49,7 +49,7 @@ smart-glasses/
   - `smooth(center) -> (cx, cy) | None`: Returns the averaged center over recent frames.
 
 ### `main.py` (Integrator)
-- `main()`: Opens `cv2.VideoCapture(0)`, runs the frame loop calling `preprocess`, `detect_objects`, `classify_shape`, `detect_colour`, `find_center` / `CenterSmoother.smooth` / `draw_center`, displays/saves the annotated frame, and quits on `'q'`.
+- `main()`: Opens the camera (index argument, default 0) or a video file, runs the frame loop calling `preprocess`, `detect_objects`, `classify_shape`, `detect_colour`, `find_center`, stabilizes each object's centre and shape/colour label across frames (`CenterTracker`), displays/saves the annotated frame, and quits on `'q'`.
 
 ## Setup & Run
 
@@ -70,7 +70,7 @@ python test_images/check_image.py test_images/01-basic-shapes.png
 
 ### 01 — Basic shapes
 
-Expected: Red Rectangle, Blue Circle, Green Triangle.
+Expected: Red Rectangle, Royal Blue Circle, Green Triangle.
 
 ![Basic shapes](test_images/01-basic-shapes.png)
 
@@ -80,7 +80,7 @@ Model output:
 
 ### 02 — Rounded rectangles
 
-Expected: 3x Rectangle (red r40, blue r70, yellow r20) — not Circle.
+Expected: 3x Rectangle (red r40, royal blue r70, yellow r20) — not Circle.
 
 ![Rounded rectangles](test_images/02-rounded-rectangles.png)
 
@@ -90,7 +90,7 @@ Model output:
 
 ### 03 — Object held in a hand
 
-Expected: Blue Rectangle (centre ~320, 200) + the hand as a second object.
+Expected: Indigo Rectangle (centre ~320, 200) + the hand as a second object.
 
 ![Held object](test_images/03-held-object.png)
 
@@ -110,7 +110,7 @@ Model output:
 
 ### 05 — Dark colours
 
-Expected: Blue (navy) Circle, Black Rectangle, Red (maroon) Triangle.
+Expected: Navy Blue Circle, Black Rectangle, Maroon Triangle.
 
 ![Dark colours](test_images/05-dark-colours.png)
 
@@ -130,7 +130,7 @@ Model output:
 
 ### 07 — Touching circles
 
-Expected: 2x Blue Circle (split, centres ~300, 360 and ~490, 360) + 1x Red Circle.
+Expected: 2x Royal Blue Circle (split, centres ~300, 360 and ~490, 360) + 1x Red Circle.
 
 ![Touching circles](test_images/07-touching-circles.png)
 
@@ -140,7 +140,7 @@ Model output:
 
 ### 08 — Rotated shapes
 
-Expected: Red Square (rotated 30 deg), Green Rectangle (rotated), Blue Circle (tilted ellipse).
+Expected: Red Square (rotated 30 deg), Green Rectangle (rotated), Royal Blue Circle (tilted ellipse).
 
 ![Rotated shapes](test_images/08-rotated-shapes.png)
 
@@ -150,7 +150,7 @@ Model output:
 
 ### 09 — All colours
 
-Expected: Red, Orange, Yellow, Green, Blue, Purple, Pink, Brown, Gray circles (3 per row).
+Expected: Red, Orange, Yellow, Green, Royal Blue, Purple, Pink, Brown, Gray circles (3 per row).
 
 ![All colours](test_images/09-all-colours.png)
 
@@ -160,7 +160,7 @@ Model output:
 
 ### 10 — Ring and square
 
-Expected: Blue Circle (ring — centre lands in the hole) + Red Square.
+Expected: Royal Blue Circle (ring — centre lands in the hole) + Red Square.
 
 ![Ring and square](test_images/10-ring-and-square.png)
 
